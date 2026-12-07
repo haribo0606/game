@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="ko">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Phaser Mini Mario (Step 01)</title>
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.90.0/dist/phaser.min.js"></script>
+    <style>
+        body {
+            text-align: center;
+            font-family: Arial;
+        }
+        #info {
+            margin: 8px 0;
+            font-weight: bold;
+        }
+        #message {
+            margin: 8px 0;
+            font-size: 20px;
+            color: #d90429;
+            min-height: 28px;
+        }
+    </style>
+</head>
+
+<body>
+    <h1>Phaser Mini Mario</h1>
+    <p>조작: ← / → 이동, Space 점프, R 다시 시작</p>
+    <div id="info">점수: 0 | 생명: 3 | 남은 시간: 30초</div>
+    <div id="message"></div>
+
+    <script>
+        const enemyData = [
+            { x: 250, y: 330, speed: 120, minX: 180, maxX: 360 },
+            { x: 350, y: 200, speed: 90, minX: 320, maxX: 440 }
+        ];
+
+        const platformData = [
+            { x: 300, y: 380, w: 600, h: 40 },
+            { x: 270, y: 230, w: 180, h: 20 },
+            { x: 480, y: 300, w: 140, h: 20 }
+        ];
+
+        const coinData = [
+            { x: 270, y: 190 },
+            { x: 320, y: 190 },
+            { x: 520, y: 260 },
+            { x: 550, y: 340 }
+        ];
+
+        const goalData = { x: 560, y: 265 };
+        const TIME_LIMIT = 30; // 제한시간 (초)
+
+        let scene;
+        let player;
+        let platforms;
+        let coins;
+        let goal;
+        let enemies;
+        let cursors;
+        let spaceKey;
+        let rKey;
+
+        let score = 0;
+        let life = 3;
+        let timeLeft = TIME_LIMIT;
+        let timerEvent = null;
+        let gameOver = false;
+        let gameCleared = false;
+
+        const config = {
+            type: Phaser.AUTO,
+            width: 600,
+            height: 400,
+            backgroundColor: "#87ceeb",
+            physics: {
+                default: "arcade",
+                arcade: {
+                    gravity: { y: 600 },
+                    debug: false
+                }
+            },
+            scene: {
+                create: create,
+                update: update
+            }
+        };
+
+        const game = new Phaser.Game(config);
+
+        function create() {
+            scene = this;
+            score = 0;
+            life = 3;
+            timeLeft = TIME_LIMIT;
+            gameOver = false;
+            gameCleared = false;
+            showMessage("");
+            updateInfo();
+
+            if (timerEvent) {
+                timerEvent.remove(false);
+            }
+
+            timerEvent = this.time.addEvent({
+                delay: 1000,
+                callback: function () {
+                    if (gameOver || gameCleared) return;
+                    timeLeft--;
+                    updateInfo();
+                    if (timeLeft <= 0) {
+                        timeLeft = 0;
+                        updateInfo();
+                        endGame("시간 초과! 게임 오버 (R키로 다시 시작)");
+                    }
+                },
+                callbackScope: this,
+                loop: true
+            });
+
+            const p = this.add.graphics();
+            p.fillStyle(0xe63946);
+            p.fillRect(0, 0, 28, 34);
+            p.fillStyle(0x1d3557);
+            p.fillRect(0, 20, 28, 14);
+            p.fillStyle(0xffe5d9);
+            p.fillRect(5, 4, 18, 12);
+            p.fillStyle(0x000000);
+            p.fillRect(16, 7, 3, 3);
+            p.generateTexture("player", 28, 34);
+            p.destroy();
+
+            const platG = this.add.graphics();
+            platG.fillStyle(0x6b4423);
+            platG.fillRect(0, 0, 100, 20);
+            platG.fillStyle(0x2a9d8f);
+            platG.fillRect(0, 0, 100, 5);
+            platG.generateTexture("platform", 100, 20);
+            platG.destroy();
+
+            const c = this.add.graphics();
+            c.fillStyle(0xffd166);
+            c.fillCircle(10, 10, 10);
+            c.fillStyle(0xf4a261);
+            c.fillCircle(10, 10, 6);
+            c.generateTexture("coin", 20, 20);
+            c.destroy();
+
+            const g = this.add.graphics();
+            g.fillStyle(0x2ec4b6);
+            g.fillRect(0, 0, 24, 48);
+            g.fillStyle(0xffbf69);
+            g.fillTriangle(24, 4, 24, 20, 42, 12);
+            g.generateTexture("goal", 42, 48);
+            g.destroy();
+
+            const e = this.add.graphics();
+            e.fillStyle(0x800880);
+            e.fillRect(0, 0, 35, 30);
+            e.fillStyle(0xffffff);
+            e.fillRect(7, 8, 6, 6);
+            e.fillRect(22, 8, 6, 6);
+            e.generateTexture("enemy", 35, 30);
+            e.destroy();
+
+            platforms = this.physics.add.staticGroup();
+            for (let pd of platformData) {
+                const plat = platforms.create(pd.x, pd.y, "platform");
+                plat.setDisplaySize(pd.w, pd.h);
+                plat.refreshBody();
+            }
+
+            player = this.physics.add.sprite(59, 300, "player");
+            player.setCollideWorldBounds(true);
+
+            coins = this.physics.add.group({
+                allowGravity: false,
+                immovable: true
+            });
+            for (let cd of coinData) {
+                coins.create(cd.x, cd.y, "coin");
+            }
+
+            goal = this.physics.add.staticSprite(goalData.x, goalData.y, "goal");
+
+            enemies = this.physics.add.group({ allowGravity: false });
+            for (let d of enemyData) {
+                const enemy = enemies.create(d.x, d.y, "enemy");
+                enemy.setData("minX", d.minX);
+                enemy.setData("maxX", d.maxX);
+                enemy.setVelocityX(d.speed);
+            }
+
+            this.physics.add.collider(player, platforms);
+            this.physics.add.collider(enemies, platforms);
+            this.physics.add.overlap(player, coins, collectCoin, null, this);
+            this.physics.add.overlap(player, goal, reachGoal, null, this);
+            this.physics.add.collider(player, enemies, hitEnemy, null, this);
+
+            cursors = this.input.keyboard.createCursorKeys();
+            spaceKey = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE);
+            rKey = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.R);
+        }
+
+        function update() {
+            if (Phaser.Input.Keyboard.JustDown(rKey)) {
+                scene.scene.restart();
+                return;
+            }
+
+            if (gameOver || gameCleared) {
+                return;
+            }
+
+            if (cursors.left.isDown) {
+                player.setVelocityX(-200);
+                player.setFlipX(true);
+            } else if (cursors.right.isDown) {
+                player.setVelocityX(200);
+                player.setFlipX(false);
+            } else {
+                player.setVelocityX(0);
+            }
+
+            if (Phaser.Input.Keyboard.JustDown(spaceKey) && player.body.touching.down) {
+                player.setVelocityY(-420);
+            }
+
+            if (player.y > 390) {
+                life--;
+                updateInfo();
+                if (life <= 0) {
+                    endGame();
+                } else {
+                    resetPlayer();
+                }
+            }
+
+            enemies.getChildren().forEach(function (enemy) {
+                if (!enemy.active) return;
+                if (enemy.x < enemy.getData("minX")) {
+                    enemy.setVelocityX(Math.abs(enemy.body.velocity.x));
+                }
+                if (enemy.x + enemy.width > enemy.getData("maxX")) {
+                    enemy.setVelocityX(-Math.abs(enemy.body.velocity.x));
+                }
+            });
+        }
+
+        function collectCoin(playerSprite, coin) {
+            coin.destroy();
+            score += 1;
+            updateInfo();
+        }
+
+        function reachGoal() {
+            if (gameOver || gameCleared) return;
+            gameCleared = true;
+            score += 5 + timeLeft; // 남은 시간 보너스 점수를 주고 싶다면 유지, 아니면 score += 5 로 변경 가능
+            updateInfo();
+            scene.physics.pause();
+            showMessage("스테이지 클리어! (R키로 다시 시작)");
+        }
+
+        function endGame(reasonText) {
+            if (gameOver) return;
+            gameOver = true;
+            scene.physics.pause();
+            showMessage(reasonText || "게임 오버 (R키로 다시 시작)");
+        }
+
+        function hitEnemy(playerSprite, enemy) {
+            if (gameOver || gameCleared) return;
+            const falling = playerSprite.body.velocity.y > 0;
+            const onHead = playerSprite.body.bottom - enemy.body.top < 15;
+
+            if (falling && onHead) {
+                enemy.destroy();
+                playerSprite.setVelocityY(-300);
+                score += 2;
+            } else {
+                life--;
+                resetPlayer();
+                if (life <= 0) {
+                    endGame();
+                }
+            }
+            updateInfo();
+        }
+
+        function resetPlayer() {
+            player.body.reset(59, 300);
+        }
+
+        function updateInfo() {
+            document.getElementById("info").textContent =
+                "점수: " + score + " | 생명: " + life + " | 남은 시간: " + timeLeft + "초";
+        }
+
+        function showMessage(text) {
+            document.getElementById("message").textContent = text;
+        }
+    </script>
+</body>
+
+</html>
